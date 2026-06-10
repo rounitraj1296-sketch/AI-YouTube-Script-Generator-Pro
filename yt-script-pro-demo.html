@@ -1,0 +1,714 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Creator Studio — AI Script Generator Pro</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;700;900&display=swap" rel="stylesheet" />
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.development.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.development.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.2/babel.min.js"></script>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { background: #0a0a0b; color: white; font-family: 'DM Sans', sans-serif; -webkit-font-smoothing: antialiased; }
+  ::-webkit-scrollbar { width: 4px; } ::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.1); border-radius: 2px; }
+  select option { background: #1a1a1b; }
+  @keyframes fadeIn { from { opacity:0; transform:translateY(8px); } to { opacity:1; transform:translateY(0); } }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .fade { animation: fadeIn 0.35s ease-out; }
+  .spin { animation: spin 1s linear infinite; }
+  .glass { background: linear-gradient(135deg, rgba(255,255,255,0.05), rgba(255,255,255,0.02)); border: 1px solid rgba(255,255,255,0.1); border-radius: 16px; backdrop-filter: blur(16px); }
+  input, select, textarea { background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.1); border-radius: 12px; padding: 12px 16px; color: white; font-family: inherit; font-size: 14px; width: 100%; outline: none; transition: border-color 0.2s; }
+  input::placeholder, textarea::placeholder { color: rgba(255,255,255,0.3); }
+  input:focus, select:focus, textarea:focus { border-color: rgba(239,68,68,0.5); }
+  select { cursor: pointer; appearance: none; }
+  .btn-primary { background: linear-gradient(135deg, #dc2626, #ef4444); color: white; border: none; border-radius: 12px; padding: 10px 20px; font-size: 14px; font-weight: 600; cursor: pointer; font-family: inherit; display: inline-flex; align-items: center; gap: 8px; transition: all 0.2s; }
+  .btn-primary:hover { opacity: 0.9; transform: translateY(-1px); }
+  .btn-primary:active { transform: scale(0.97); }
+  .btn-primary:disabled { opacity: 0.4; cursor: not-allowed; transform: none; }
+  .btn-secondary { background: rgba(255,255,255,0.08); color: white; border: 1px solid rgba(255,255,255,0.1); border-radius: 10px; padding: 8px 16px; font-size: 13px; font-weight: 500; cursor: pointer; font-family: inherit; display: inline-flex; align-items: center; gap: 6px; transition: all 0.2s; }
+  .btn-secondary:hover { background: rgba(255,255,255,0.12); }
+  .badge { display: inline-flex; align-items: center; padding: 4px 12px; border-radius: 8px; font-size: 12px; font-weight: 600; border: 1px solid; }
+  .badge-red { background: rgba(239,68,68,0.15); color: #f87171; border-color: rgba(239,68,68,0.2); }
+  .badge-blue { background: rgba(59,130,246,0.15); color: #60a5fa; border-color: rgba(59,130,246,0.2); }
+  .badge-emerald { background: rgba(16,185,129,0.15); color: #34d399; border-color: rgba(16,185,129,0.2); }
+  .badge-amber { background: rgba(245,158,11,0.15); color: #fbbf24; border-color: rgba(245,158,11,0.2); }
+  .badge-purple { background: rgba(139,92,246,0.15); color: #a78bfa; border-color: rgba(139,92,246,0.2); }
+  .score-bar { height: 8px; border-radius: 4px; background: rgba(255,255,255,0.05); overflow: hidden; }
+  .score-fill { height: 100%; border-radius: 4px; transition: width 0.8s ease; }
+  label.field-label { display: block; font-size: 11px; font-weight: 600; color: rgba(255,255,255,0.4); text-transform: uppercase; letter-spacing: 0.08em; margin-bottom: 6px; }
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script type="text/babel">
+const { useState, useCallback } = React;
+
+async function callClaude(prompt, system) {
+  const res = await fetch('https://api.anthropic.com/v1/messages', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      model: 'claude-sonnet-4-20250514',
+      max_tokens: 1000,
+      system: system || 'You are a YouTube content expert. Return only valid JSON, no markdown or fences.',
+      messages: [{ role: 'user', content: prompt }],
+    }),
+  });
+  const data = await res.json();
+  const text = (data.content || []).map(b => b.text || '').join('');
+  return text.replace(/```json|```/g, '').trim();
+}
+
+function estimateDuration(text) {
+  const words = text.trim().split(/\s+/).filter(Boolean).length;
+  const min = Math.floor(words / 150);
+  const sec = Math.round((words / 150 - min) * 60);
+  return { words, display: `${min}m ${sec}s` };
+}
+
+function Spinner() {
+  return (
+    <div style={{display:'flex',alignItems:'center',justifyContent:'center',padding:'48px'}}>
+      <div style={{width:48,height:48,borderRadius:'50%',border:'2px solid rgba(255,255,255,0.05)',borderTopColor:'#ef4444'}} className="spin" />
+    </div>
+  );
+}
+
+function CopyBtn({ text }) {
+  const [done, setDone] = useState(false);
+  return (
+    <button className="btn-secondary" style={{fontSize:'12px',padding:'4px 10px'}} onClick={() => { navigator.clipboard.writeText(text); setDone(true); setTimeout(()=>setDone(false),1500); }}>
+      {done ? '✓ Copied' : 'Copy'}
+    </button>
+  );
+}
+
+function ScoreBar({ score }) {
+  const color = score >= 80 ? '#10b981' : score >= 60 ? '#f59e0b' : '#ef4444';
+  return <div className="score-bar"><div className="score-fill" style={{width:`${score}%`,background:color}} /></div>;
+}
+
+// ── Pages ──────────────────────────────────────────────────────────────────────
+
+function Dashboard({ setPage }) {
+  return (
+    <div className="fade" style={{display:'flex',flexDirection:'column',gap:24}}>
+      {/* Hero */}
+      <div className="glass" style={{padding:'40px 36px',background:'linear-gradient(135deg,rgba(127,29,29,0.4),rgba(10,10,11,0.8))',position:'relative',overflow:'hidden'}}>
+        <div style={{position:'absolute',top:0,right:0,width:300,height:300,background:'radial-gradient(ellipse,rgba(239,68,68,0.12),transparent)',pointerEvents:'none'}} />
+        <div className="badge badge-red" style={{marginBottom:16}}>✨ AI-Powered Creator Studio</div>
+        <h1 style={{fontSize:38,fontWeight:900,lineHeight:1.15,marginBottom:12}}>
+          YouTube Script<br />
+          <span style={{background:'linear-gradient(135deg,#f87171,#fda4af)',WebkitBackgroundClip:'text',WebkitTextFillColor:'transparent'}}>Generator Pro</span>
+        </h1>
+        <p style={{color:'rgba(255,255,255,0.45)',maxWidth:480,lineHeight:1.7,marginBottom:24,fontSize:15}}>
+          Generate viral YouTube scripts, hooks, SEO metadata, and quality scores — powered by Claude AI. Built for serious creators who want to scale.
+        </p>
+        <div style={{display:'flex',gap:12,flexWrap:'wrap'}}>
+          <button className="btn-primary" onClick={()=>setPage('script')}>🎬 Generate Script</button>
+          <button className="btn-secondary" onClick={()=>setPage('hooks')}>⚡ Viral Hooks</button>
+          <button className="btn-secondary" onClick={()=>setPage('seo')}>📈 SEO Tools</button>
+        </div>
+      </div>
+
+      {/* Stats */}
+      <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(150px,1fr))',gap:12}}>
+        {[
+          {v:'2,847',l:'Scripts Generated',c:'#f87171',bg:'rgba(239,68,68,0.1)'},
+          {v:'84%',l:'Avg Quality Score',c:'#fbbf24',bg:'rgba(245,158,11,0.1)'},
+          {v:'1,203',l:'SEO Reports',c:'#34d399',bg:'rgba(16,185,129,0.1)'},
+          {v:'9,512',l:'Hooks Created',c:'#60a5fa',bg:'rgba(59,130,246,0.1)'},
+        ].map(s=>(
+          <div key={s.l} className="glass" style={{padding:'20px',background:s.bg}}>
+            <div style={{fontSize:24,fontWeight:900,color:s.c,marginBottom:4}}>{s.v}</div>
+            <div style={{fontSize:12,color:'rgba(255,255,255,0.4)'}}>{s.l}</div>
+          </div>
+        ))}
+      </div>
+
+      {/* Quick Actions */}
+      <div>
+        <div style={{fontSize:13,fontWeight:600,color:'rgba(255,255,255,0.4)',textTransform:'uppercase',letterSpacing:'0.08em',marginBottom:12}}>Quick Actions</div>
+        <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(220px,1fr))',gap:12}}>
+          {[
+            {page:'script',emoji:'🎬',title:'Full Script Generator',desc:'Hook → Intro → Content → Conclusion → CTA'},
+            {page:'hooks',emoji:'⚡',title:'Viral Hook Generator',desc:'5 psychologically optimized hooks'},
+            {page:'seo',emoji:'📈',title:'SEO Optimizer',desc:'Titles, tags, descriptions, keywords'},
+            {page:'score',emoji:'🏆',title:'Quality Scorer',desc:'Score engagement, clarity & structure'},
+          ].map(a=>(
+            <div key={a.page} className="glass" style={{padding:'20px',cursor:'pointer',transition:'border-color 0.2s',borderColor:''}} onClick={()=>setPage(a.page)}
+              onMouseEnter={e=>e.currentTarget.style.borderColor='rgba(255,255,255,0.2)'}
+              onMouseLeave={e=>e.currentTarget.style.borderColor='rgba(255,255,255,0.1)'}>
+              <div style={{fontSize:22,marginBottom:8}}>{a.emoji}</div>
+              <div style={{fontWeight:700,marginBottom:4,fontSize:15}}>{a.title}</div>
+              <div style={{fontSize:13,color:'rgba(255,255,255,0.4)',lineHeight:1.5}}>{a.desc}</div>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {/* Tips */}
+      <div className="glass" style={{padding:24}}>
+        <div style={{fontSize:11,fontWeight:700,color:'rgba(255,255,255,0.35)',textTransform:'uppercase',letterSpacing:'0.08em',marginBottom:16}}>Pro Creator Tips</div>
+        <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(240px,1fr))',gap:12}}>
+          {[
+            '🎯 Create a curiosity gap in your first 5 seconds — never reveal everything upfront',
+            '📊 8–12 minute videos have the highest average watch time on YouTube',
+            '🔑 Put your main keyword in the first 25 words of your description',
+            '⏱ Add chapter timestamps to boost both retention and search rankings',
+          ].map((t,i)=>(
+            <div key={i} style={{display:'flex',gap:12,fontSize:13,color:'rgba(255,255,255,0.5)',lineHeight:1.6}}>
+              <div style={{width:22,height:22,borderRadius:'50%',background:'rgba(239,68,68,0.15)',color:'#f87171',display:'flex',alignItems:'center',justifyContent:'center',fontSize:11,fontWeight:700,flexShrink:0,marginTop:1}}>{i+1}</div>
+              {t}
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function ScriptGenerator() {
+  const [f, setF] = useState({topic:'',niche:'Technology',tone:'Educational',audience:'Intermediate',duration:'8-10'});
+  const [loading, setLoading] = useState(false);
+  const [result, setResult] = useState(null);
+  const [error, setError] = useState('');
+
+  const generate = async () => {
+    if (!f.topic) return setError('Please enter a topic');
+    setLoading(true); setError(''); setResult(null);
+    try {
+      const raw = await callClaude(
+        `Write a full YouTube script about "${f.topic}". Niche: ${f.niche}. Tone: ${f.tone}. Audience: ${f.audience}. Duration: ${f.duration} minutes.
+Return ONLY valid JSON:
+{"hook":"engaging 5-second opening","introduction":"60-90 second intro","mainContent":[{"section":"Section Title","content":"Detailed script text here (2-3 paragraphs)","duration":"2 min"},{"section":"Section 2","content":"Detailed script text","duration":"3 min"},{"section":"Section 3","content":"Detailed script text","duration":"2 min"}],"conclusion":"strong 60-second close","cta":"subscribe/comment call to action"}`,
+        `You are a viral YouTube script writer. Tone: ${f.tone}. Be specific, engaging, not generic.`
+      );
+      setResult(JSON.parse(raw));
+    } catch(e) { setError('Generation failed — please try again.'); }
+    finally { setLoading(false); }
+  };
+
+  const fullText = result ? [result.hook, result.introduction, ...(result.mainContent||[]).map(s=>`[${s.section}]\n${s.content}`), result.conclusion, result.cta].join('\n\n') : '';
+  const dur = fullText ? estimateDuration(fullText) : null;
+
+  return (
+    <div className="fade" style={{display:'flex',flexDirection:'column',gap:20}}>
+      <div>
+        <h1 style={{fontSize:24,fontWeight:900,marginBottom:4}}>Script Generator</h1>
+        <p style={{color:'rgba(255,255,255,0.4)',fontSize:14}}>Full YouTube scripts — Hook, Introduction, Sections, Conclusion, CTA</p>
+      </div>
+
+      <div className="glass" style={{padding:24}}>
+        <div style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:16}}>
+          <div style={{gridColumn:'1/-1'}}>
+            <label className="field-label">Video Topic *</label>
+            <input placeholder="e.g. How to grow on YouTube in 2025" value={f.topic} onChange={e=>setF(p=>({...p,topic:e.target.value}))} />
+          </div>
+          {[
+            {k:'niche',label:'Niche',opts:['Technology','Finance','Health & Fitness','Gaming','Education','Lifestyle','Business','Entertainment']},
+            {k:'tone',label:'Tone',opts:['Educational','Funny','Storytelling','Motivational','Professional','Conversational','Dramatic']},
+            {k:'audience',label:'Audience Level',opts:['Beginner','Intermediate','Expert']},
+            {k:'duration',label:'Target Duration',opts:['3-5','5-8','8-10','10-15','15-20'],labels:v=>`${v} minutes`},
+          ].map(({k,label,opts,labels})=>(
+            <div key={k}>
+              <label className="field-label">{label}</label>
+              <select value={f[k]} onChange={e=>setF(p=>({...p,[k]:e.target.value}))}>
+                {opts.map(o=><option key={o} value={o}>{labels ? labels(o) : o}</option>)}
+              </select>
+            </div>
+          ))}
+        </div>
+        {error && <p style={{marginTop:12,color:'#f87171',fontSize:13}}>{error}</p>}
+        <div style={{marginTop:16}}>
+          <button className="btn-primary" onClick={generate} disabled={loading}>
+            {loading ? '⏳ Generating...' : '🎬 Generate Full Script'}
+          </button>
+        </div>
+      </div>
+
+      {loading && <Spinner />}
+
+      {result && (
+        <div style={{display:'flex',flexDirection:'column',gap:16}}>
+          {dur && (
+            <div className="glass" style={{padding:'12px 20px',display:'flex',alignItems:'center',gap:24}}>
+              <span style={{color:'#fbbf24',fontWeight:600,fontSize:13}}>⏱ {dur.display}</span>
+              <span style={{color:'rgba(255,255,255,0.35)',fontSize:13}}>{dur.words.toLocaleString()} words</span>
+              <div style={{marginLeft:'auto'}} className="badge badge-emerald">Ready to Record</div>
+            </div>
+          )}
+
+          {[
+            {label:'🎣 Hook (0–5 sec)',content:result.hook,badge:'badge-red',big:true},
+            {label:'📢 Introduction',content:result.introduction,badge:'badge-blue'},
+          ].map(item=>(
+            <div key={item.label} className="glass" style={{padding:24,borderColor:item.big?'rgba(239,68,68,0.25)':'rgba(255,255,255,0.1)'}}>
+              <div style={{display:'flex',alignItems:'center',justifyContent:'space-between',marginBottom:12}}>
+                <div className={`badge ${item.badge}`}>{item.label}</div>
+                <CopyBtn text={item.content} />
+              </div>
+              <p style={{color:item.big?'white':'rgba(255,255,255,0.8)',lineHeight:1.8,fontSize:item.big?16:14,fontWeight:item.big?600:400}}>{item.content}</p>
+            </div>
+          ))}
+
+          {(result.mainContent||[]).map((sec,i)=>(
+            <div key={i} className="glass" style={{padding:24}}>
+              <div style={{display:'flex',alignItems:'center',justifyContent:'space-between',marginBottom:12}}>
+                <div style={{display:'flex',alignItems:'center',gap:10}}>
+                  <div style={{width:24,height:24,borderRadius:'50%',background:'rgba(239,68,68,0.2)',color:'#f87171',display:'flex',alignItems:'center',justifyContent:'center',fontSize:11,fontWeight:700}}>{i+1}</div>
+                  <span style={{fontWeight:700}}>{sec.section}</span>
+                  {sec.duration && <span style={{color:'rgba(255,255,255,0.3)',fontSize:12}}>{sec.duration}</span>}
+                </div>
+                <CopyBtn text={sec.content} />
+              </div>
+              <p style={{color:'rgba(255,255,255,0.75)',lineHeight:1.8,fontSize:14,whiteSpace:'pre-line'}}>{sec.content}</p>
+            </div>
+          ))}
+
+          <div className="glass" style={{padding:24}}>
+            <div className="badge badge-emerald" style={{marginBottom:12}}>🎬 Conclusion</div>
+            <p style={{color:'rgba(255,255,255,0.8)',lineHeight:1.8,fontSize:14,marginBottom:16}}>{result.conclusion}</p>
+            <div style={{borderTop:'1px solid rgba(255,255,255,0.07)',paddingTop:16}}>
+              <div className="badge badge-amber" style={{marginBottom:8}}>📣 CTA</div>
+              <p style={{color:'#fbbf24',fontWeight:600,marginTop:8}}>{result.cta}</p>
+            </div>
+          </div>
+
+          <div className="glass" style={{padding:24}}>
+            <div style={{display:'flex',alignItems:'center',justifyContent:'space-between',marginBottom:12}}>
+              <span style={{fontWeight:700}}>Full Script Export</span>
+              <div style={{display:'flex',gap:8}}>
+                <CopyBtn text={fullText} />
+                <button className="btn-secondary" onClick={()=>{const u=new SpeechSynthesisUtterance(fullText.slice(0,800));u.rate=0.9;window.speechSynthesis.speak(u);}}>🎤 Preview Voice</button>
+              </div>
+            </div>
+            <textarea readOnly value={fullText} style={{height:120,resize:'none',background:'rgba(0,0,0,0.2)',border:'1px solid rgba(255,255,255,0.05)',color:'rgba(255,255,255,0.5)',fontSize:12,lineHeight:1.7}} />
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function HookGenerator() {
+  const [topic,setTopic] = useState('');
+  const [tone,setTone] = useState('Engaging');
+  const [loading,setLoading] = useState(false);
+  const [hooks,setHooks] = useState(null);
+  const [error,setError] = useState('');
+
+  const generate = async () => {
+    if (!topic) return setError('Please enter a topic');
+    setLoading(true); setError(''); setHooks(null);
+    try {
+      const raw = await callClaude(
+        `Generate 5 viral YouTube hooks for: "${topic}". Tone: ${tone}.
+Return ONLY valid JSON:
+{"hooks":[{"type":"Curiosity Gap","hook":"complete hook text here","psychTrigger":"why this works","strength":92},{"type":"Shocking Stat","hook":"hook text","psychTrigger":"why","strength":88},{"type":"Bold Claim","hook":"hook text","psychTrigger":"why","strength":85},{"type":"Pain Point","hook":"hook text","psychTrigger":"why","strength":90},{"type":"Transformation","hook":"hook text","psychTrigger":"why","strength":87}]}`
+      );
+      setHooks(JSON.parse(raw));
+    } catch(e) { setError('Generation failed — try again.'); }
+    finally { setLoading(false); }
+  };
+
+  const COLORS = ['badge-red','badge-amber','badge-blue','badge-purple','badge-emerald'];
+  const EMOJIS = ['🎯','⚡','🔥','💡','🚀'];
+
+  return (
+    <div className="fade" style={{display:'flex',flexDirection:'column',gap:20}}>
+      <div>
+        <h1 style={{fontSize:24,fontWeight:900,marginBottom:4}}>Viral Hook Generator</h1>
+        <p style={{color:'rgba(255,255,255,0.4)',fontSize:14}}>5 psychologically optimized hooks for maximum click-through rate</p>
+      </div>
+
+      <div className="glass" style={{padding:24}}>
+        <div style={{display:'grid',gridTemplateColumns:'1fr auto',gap:16,alignItems:'end'}}>
+          <div>
+            <label className="field-label">Video Topic *</label>
+            <input placeholder="e.g. Passive income strategies for beginners" value={topic} onChange={e=>setTopic(e.target.value)} />
+          </div>
+          <div>
+            <label className="field-label">Tone</label>
+            <select value={tone} onChange={e=>setTone(e.target.value)} style={{width:'auto',minWidth:140}}>
+              {['Engaging','Shocking','Funny','Inspiring','Controversial'].map(o=><option key={o}>{o}</option>)}
+            </select>
+          </div>
+        </div>
+        {error && <p style={{marginTop:12,color:'#f87171',fontSize:13}}>{error}</p>}
+        <div style={{marginTop:16}}>
+          <button className="btn-primary" onClick={generate} disabled={loading}>
+            {loading ? '⏳ Generating...' : '⚡ Generate 5 Viral Hooks'}
+          </button>
+        </div>
+      </div>
+
+      {loading && <Spinner />}
+
+      {hooks?.hooks?.map((h,i)=>(
+        <div key={i} className="glass fade" style={{padding:24}}>
+          <div style={{display:'flex',alignItems:'flex-start',justifyContent:'space-between',gap:16}}>
+            <div style={{flex:1}}>
+              <div style={{display:'flex',alignItems:'center',gap:10,marginBottom:12}}>
+                <span style={{fontSize:18}}>{EMOJIS[i]}</span>
+                <div className={`badge ${COLORS[i]}`}>{h.type}</div>
+                <span style={{fontSize:12,color:'rgba(255,255,255,0.35)'}}>★ {h.strength}/100</span>
+              </div>
+              <p style={{fontSize:17,fontWeight:700,lineHeight:1.5,marginBottom:10,color:'white'}}>{h.hook}</p>
+              <p style={{fontSize:13,color:'rgba(255,255,255,0.4)',fontStyle:'italic',lineHeight:1.5}}>🔬 {h.psychTrigger}</p>
+            </div>
+            <CopyBtn text={h.hook} />
+          </div>
+          <div className="score-bar" style={{marginTop:16}}>
+            <div className="score-fill" style={{width:`${h.strength||85}%`,background:'linear-gradient(to right,#dc2626,#ef4444)'}} />
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function SEOTools() {
+  const [f,setF] = useState({topic:'',niche:'Technology',script:''});
+  const [loading,setLoading] = useState(false);
+  const [result,setResult] = useState(null);
+  const [error,setError] = useState('');
+
+  const generate = async () => {
+    if (!f.topic) return setError('Please enter a topic');
+    setLoading(true); setError(''); setResult(null);
+    try {
+      const raw = await callClaude(
+        `YouTube SEO optimization for: "${f.topic}" in ${f.niche} niche.
+Return ONLY valid JSON:
+{"titles":[{"title":"title option 1","score":94,"reason":"why it works"},{"title":"title 2","score":89,"reason":"why"},{"title":"title 3","score":85,"reason":"why"}],"description":"Full 200-word YouTube description with natural keywords and CTA","tags":["tag1","tag2","tag3","tag4","tag5","tag6","tag7","tag8","tag9","tag10","tag11","tag12"],"keywords":[{"keyword":"primary keyword","volume":"High","competition":"Medium"},{"keyword":"secondary keyword","volume":"Medium","competition":"Low"},{"keyword":"long-tail phrase","volume":"Low","competition":"Very Low"},{"keyword":"trending term","volume":"High","competition":"High"}],"thumbnailTips":["Tip 1 for thumbnail","Tip 2","Tip 3"],"bestUploadTime":"Thursday 2-4 PM"}`
+      );
+      setResult(JSON.parse(raw));
+    } catch(e) { setError('Generation failed — try again.'); }
+    finally { setLoading(false); }
+  };
+
+  return (
+    <div className="fade" style={{display:'flex',flexDirection:'column',gap:20}}>
+      <div>
+        <h1 style={{fontSize:24,fontWeight:900,marginBottom:4}}>SEO Optimizer</h1>
+        <p style={{color:'rgba(255,255,255,0.4)',fontSize:14}}>Titles, descriptions, tags, keywords, thumbnail tips</p>
+      </div>
+
+      <div className="glass" style={{padding:24}}>
+        <div style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:16}}>
+          <div style={{gridColumn:'1/-1'}}>
+            <label className="field-label">Video Topic *</label>
+            <input placeholder="e.g. Best budget smartphones 2025" value={f.topic} onChange={e=>setF(p=>({...p,topic:e.target.value}))} />
+          </div>
+          <div>
+            <label className="field-label">Niche</label>
+            <select value={f.niche} onChange={e=>setF(p=>({...p,niche:e.target.value}))}>
+              {['Technology','Finance','Health','Gaming','Education','Lifestyle','Business'].map(o=><option key={o}>{o}</option>)}
+            </select>
+          </div>
+          <div>
+            <label className="field-label">Script Snippet (Optional)</label>
+            <textarea value={f.script} onChange={e=>setF(p=>({...p,script:e.target.value}))} placeholder="Paste script for better keywords..." style={{height:42,resize:'none'}} />
+          </div>
+        </div>
+        {error && <p style={{marginTop:12,color:'#f87171',fontSize:13}}>{error}</p>}
+        <div style={{marginTop:16}}>
+          <button className="btn-primary" onClick={generate} disabled={loading}>
+            {loading ? '⏳ Analyzing...' : '📈 Optimize for SEO'}
+          </button>
+        </div>
+      </div>
+
+      {loading && <Spinner />}
+
+      {result && (
+        <div style={{display:'flex',flexDirection:'column',gap:16}}>
+          {/* Titles */}
+          <div className="glass" style={{padding:24}}>
+            <div style={{fontWeight:700,marginBottom:16}}>🎯 Title Recommendations</div>
+            {result.titles?.map((t,i)=>(
+              <div key={i} style={{padding:'14px',borderRadius:12,border:'1px solid rgba(255,255,255,0.07)',marginBottom:10,background:'rgba(255,255,255,0.02)'}}>
+                <div style={{display:'flex',alignItems:'flex-start',justifyContent:'space-between',gap:12}}>
+                  <div style={{flex:1}}>
+                    <p style={{fontWeight:600,marginBottom:4}}>{t.title}</p>
+                    <p style={{fontSize:12,color:'rgba(255,255,255,0.35)'}}>{t.reason}</p>
+                  </div>
+                  <div style={{display:'flex',alignItems:'center',gap:8,flexShrink:0}}>
+                    <span style={{color:'#34d399',fontWeight:700,fontSize:14}}>{t.score}</span>
+                    <CopyBtn text={t.title} />
+                  </div>
+                </div>
+                <div className="score-bar" style={{marginTop:10}}>
+                  <div className="score-fill" style={{width:`${t.score}%`,background:'linear-gradient(to right,#059669,#10b981)'}} />
+                </div>
+              </div>
+            ))}
+          </div>
+
+          <div style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:16}}>
+            {/* Description */}
+            <div className="glass" style={{padding:24}}>
+              <div style={{display:'flex',alignItems:'center',justifyContent:'space-between',marginBottom:12}}>
+                <span style={{fontWeight:700}}>📝 Description</span>
+                <CopyBtn text={result.description} />
+              </div>
+              <textarea readOnly value={result.description} style={{height:180,resize:'none',fontSize:12,color:'rgba(255,255,255,0.65)',lineHeight:1.7,background:'rgba(0,0,0,0.2)',border:'1px solid rgba(255,255,255,0.05)'}} />
+              {result.bestUploadTime && <p style={{marginTop:8,fontSize:12,color:'#fbbf24'}}>⏰ Best upload: {result.bestUploadTime}</p>}
+            </div>
+
+            {/* Tags */}
+            <div className="glass" style={{padding:24}}>
+              <div style={{display:'flex',alignItems:'center',justifyContent:'space-between',marginBottom:12}}>
+                <span style={{fontWeight:700}}>🏷️ Tags ({result.tags?.length||0})</span>
+                <CopyBtn text={result.tags?.join(', ')} />
+              </div>
+              <div style={{display:'flex',flexWrap:'wrap',gap:8}}>
+                {result.tags?.map((tag,i)=>(
+                  <span key={i} style={{padding:'6px 12px',background:'rgba(255,255,255,0.05)',border:'1px solid rgba(255,255,255,0.08)',borderRadius:8,fontSize:12,color:'rgba(255,255,255,0.7)'}}>#{tag}</span>
+                ))}
+              </div>
+            </div>
+          </div>
+
+          {/* Keywords */}
+          <div className="glass" style={{padding:24}}>
+            <div style={{fontWeight:700,marginBottom:16}}>🔑 Keyword Analysis</div>
+            <table style={{width:'100%',fontSize:13,borderCollapse:'collapse'}}>
+              <thead>
+                <tr style={{color:'rgba(255,255,255,0.35)',fontSize:11,textTransform:'uppercase',letterSpacing:'0.06em'}}>
+                  {['Keyword','Search Volume','Competition'].map(h=><th key={h} style={{textAlign:'left',paddingBottom:12,borderBottom:'1px solid rgba(255,255,255,0.07)'}}>{h}</th>)}
+                </tr>
+              </thead>
+              <tbody>
+                {result.keywords?.map((kw,i)=>{
+                  const vc = {High:'emerald',Medium:'amber','Low':'blue','Very Low':'purple'};
+                  return (
+                    <tr key={i} style={{borderBottom:'1px solid rgba(255,255,255,0.04)'}}>
+                      <td style={{padding:'10px 0',fontWeight:600}}>{kw.keyword}</td>
+                      <td style={{padding:'10px 0'}}><div className={`badge badge-${vc[kw.volume]||'blue'}`}>{kw.volume}</div></td>
+                      <td style={{padding:'10px 0',color:'rgba(255,255,255,0.45)'}}>{kw.competition}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+
+          {/* Thumbnails */}
+          {result.thumbnailTips && (
+            <div className="glass" style={{padding:24}}>
+              <div style={{fontWeight:700,marginBottom:16}}>🖼️ Thumbnail Concepts</div>
+              <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(200px,1fr))',gap:12}}>
+                {result.thumbnailTips.map((tip,i)=>(
+                  <div key={i} style={{padding:16,background:'rgba(255,255,255,0.03)',borderRadius:12,border:'1px solid rgba(255,255,255,0.07)'}}>
+                    <div style={{fontSize:11,fontWeight:700,color:'#fbbf24',marginBottom:6}}>CONCEPT {i+1}</div>
+                    <p style={{fontSize:13,color:'rgba(255,255,255,0.6)',lineHeight:1.6}}>{tip}</p>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function ScriptScorer() {
+  const [script,setScript] = useState('');
+  const [loading,setLoading] = useState(false);
+  const [result,setResult] = useState(null);
+  const [error,setError] = useState('');
+
+  const analyze = async () => {
+    if (script.length < 100) return setError('Please enter at least 100 characters');
+    setLoading(true); setError(''); setResult(null);
+    const dur = estimateDuration(script);
+    try {
+      const raw = await callClaude(
+        `Analyze this YouTube script: "${script.slice(0,1500)}"
+Return ONLY valid JSON:
+{"overallScore":78,"grade":"B+","breakdown":{"Engagement":{"score":82,"feedback":"specific feedback"},"Clarity":{"score":75,"feedback":"specific feedback"},"SEO Friendly":{"score":70,"feedback":"specific feedback"},"Structure":{"score":85,"feedback":"specific feedback"},"Hook Quality":{"score":90,"feedback":"specific feedback"},"Retention":{"score":72,"feedback":"specific feedback"}},"strengths":["specific strength 1","strength 2","strength 3"],"improvements":["improvement 1","improvement 2","improvement 3"],"estimatedRetention":"65%","viralPotential":"Medium-High"}`
+      );
+      setResult({...JSON.parse(raw), dur});
+    } catch(e) { setError('Analysis failed — try again.'); }
+    finally { setLoading(false); }
+  };
+
+  const gradeColors = {'A+':'#10b981','A':'#10b981','B+':'#60a5fa','B':'#60a5fa','C+':'#f59e0b','C':'#f59e0b','D':'#ef4444','F':'#ef4444'};
+
+  return (
+    <div className="fade" style={{display:'flex',flexDirection:'column',gap:20}}>
+      <div>
+        <h1 style={{fontSize:24,fontWeight:900,marginBottom:4}}>Script Quality Scorer</h1>
+        <p style={{color:'rgba(255,255,255,0.4)',fontSize:14}}>AI-powered analysis across engagement, clarity, SEO, and retention</p>
+      </div>
+
+      <div className="glass" style={{padding:24}}>
+        <label className="field-label">Paste Your Script</label>
+        <textarea value={script} onChange={e=>setScript(e.target.value)} placeholder="Paste your YouTube script here for a comprehensive quality analysis..." style={{height:160,resize:'vertical',lineHeight:1.7}} />
+        <div style={{display:'flex',alignItems:'center',justifyContent:'space-between',marginTop:10}}>
+          <span style={{fontSize:12,color:'rgba(255,255,255,0.3)'}}>{script.length} chars · ~{Math.ceil(script.split(/\s+/).length/150)} min</span>
+          {error && <span style={{color:'#f87171',fontSize:13}}>{error}</span>}
+          <button className="btn-primary" onClick={analyze} disabled={loading}>
+            {loading ? '⏳ Analyzing...' : '🏆 Analyze Script'}
+          </button>
+        </div>
+      </div>
+
+      {loading && <Spinner />}
+
+      {result && (
+        <div style={{display:'flex',flexDirection:'column',gap:16}}>
+          {/* Overall */}
+          <div className="glass" style={{padding:24,display:'flex',flexWrap:'wrap',alignItems:'center',gap:32}}>
+            <div style={{display:'flex',flexDirection:'column',alignItems:'center',gap:8}}>
+              <div style={{fontSize:56,fontWeight:900,color:'white',lineHeight:1}}>{result.overallScore}</div>
+              <div className="badge" style={{background:`${gradeColors[result.grade]}22`,color:gradeColors[result.grade],borderColor:`${gradeColors[result.grade]}33`,fontSize:18,padding:'6px 20px'}}>{result.grade}</div>
+            </div>
+            <div style={{flex:1,minWidth:200}}>
+              <div style={{display:'flex',gap:24,flexWrap:'wrap',marginBottom:8}}>
+                <div style={{fontSize:13}}><span style={{color:'rgba(255,255,255,0.4)'}}>Retention: </span><span style={{color:'#34d399',fontWeight:600}}>{result.estimatedRetention}</span></div>
+                <div style={{fontSize:13}}><span style={{color:'rgba(255,255,255,0.4)'}}>Viral Potential: </span><span style={{color:'#fbbf24',fontWeight:600}}>{result.viralPotential}</span></div>
+                {result.dur && <div style={{fontSize:13}}><span style={{color:'rgba(255,255,255,0.4)'}}>Duration: </span><span style={{color:'#60a5fa',fontWeight:600}}>{result.dur.display}</span></div>}
+              </div>
+            </div>
+          </div>
+
+          {/* Breakdown */}
+          <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(240px,1fr))',gap:12}}>
+            {Object.entries(result.breakdown||{}).map(([key,val])=>(
+              <div key={key} className="glass" style={{padding:18}}>
+                <div style={{display:'flex',justifyContent:'space-between',marginBottom:8}}>
+                  <span style={{fontWeight:600,fontSize:14}}>{key}</span>
+                  <span style={{fontWeight:700,color:val.score>=80?'#34d399':val.score>=60?'#fbbf24':'#f87171'}}>{val.score}</span>
+                </div>
+                <ScoreBar score={val.score} />
+                <p style={{marginTop:8,fontSize:12,color:'rgba(255,255,255,0.45)',lineHeight:1.6}}>{val.feedback}</p>
+              </div>
+            ))}
+          </div>
+
+          {/* Strengths + Improvements */}
+          <div style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:16}}>
+            <div className="glass" style={{padding:24}}>
+              <div style={{fontWeight:700,color:'#34d399',marginBottom:12}}>✓ Strengths</div>
+              {result.strengths?.map((s,i)=>(
+                <div key={i} style={{display:'flex',gap:8,marginBottom:8,fontSize:13,color:'rgba(255,255,255,0.7)',lineHeight:1.5}}>
+                  <div style={{width:6,height:6,borderRadius:'50%',background:'#34d399',flexShrink:0,marginTop:5}} />
+                  {s}
+                </div>
+              ))}
+            </div>
+            <div className="glass" style={{padding:24}}>
+              <div style={{fontWeight:700,color:'#fbbf24',marginBottom:12}}>↑ Improve</div>
+              {result.improvements?.map((s,i)=>(
+                <div key={i} style={{display:'flex',gap:8,marginBottom:8,fontSize:13,color:'rgba(255,255,255,0.7)',lineHeight:1.5}}>
+                  <div style={{width:6,height:6,borderRadius:'50%',background:'#fbbf24',flexShrink:0,marginTop:5}} />
+                  {s}
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ─── Main App ─────────────────────────────────────────────────────────────────
+function App() {
+  const [page, setPage] = useState('dashboard');
+  const [menuOpen, setMenuOpen] = useState(false);
+
+  const nav = [
+    {id:'dashboard',emoji:'🏠',label:'Dashboard'},
+    {id:'script',emoji:'🎬',label:'Script Generator'},
+    {id:'hooks',emoji:'⚡',label:'Hook Generator'},
+    {id:'seo',emoji:'📈',label:'SEO Tools'},
+    {id:'score',emoji:'🏆',label:'Quality Scorer'},
+  ];
+
+  const Pages = {dashboard:Dashboard,script:ScriptGenerator,hooks:HookGenerator,seo:SEOTools,score:ScriptScorer};
+  const Page = Pages[page] || Dashboard;
+
+  return (
+    <div style={{minHeight:'100vh',display:'flex',background:'#0a0a0b'}}>
+      {/* Sidebar */}
+      <aside style={{
+        width:240,flexShrink:0,
+        background:'#111113',
+        borderRight:'1px solid rgba(255,255,255,0.05)',
+        display:'flex',flexDirection:'column',
+        position:'sticky',top:0,height:'100vh',
+        zIndex:50,
+        transition:'transform 0.3s',
+      }}>
+        {/* Logo */}
+        <div style={{padding:'24px 20px',borderBottom:'1px solid rgba(255,255,255,0.05)',display:'flex',alignItems:'center',gap:12}}>
+          <div style={{width:38,height:38,borderRadius:12,background:'linear-gradient(135deg,#dc2626,#ef4444)',display:'flex',alignItems:'center',justifyContent:'center',fontSize:18}}>▶</div>
+          <div>
+            <div style={{fontWeight:800,fontSize:13,lineHeight:1.2}}>Creator Studio</div>
+            <div style={{fontSize:11,color:'rgba(255,255,255,0.35)'}}>Script Generator Pro</div>
+          </div>
+        </div>
+
+        {/* Nav */}
+        <nav style={{flex:1,padding:'12px 10px',overflowY:'auto'}}>
+          {nav.map(item=>(
+            <button key={item.id} onClick={()=>setPage(item.id)} style={{
+              width:'100%',display:'flex',alignItems:'center',gap:10,
+              padding:'10px 14px',borderRadius:12,border:'none',cursor:'pointer',
+              fontSize:14,fontWeight:500,fontFamily:'inherit',
+              marginBottom:2,textAlign:'left',transition:'all 0.15s',
+              background:page===item.id?'rgba(239,68,68,0.15)':'transparent',
+              color:page===item.id?'#f87171':'rgba(255,255,255,0.5)',
+              outline:page===item.id?'1px solid rgba(239,68,68,0.2)':'none',
+            }}
+            onMouseEnter={e=>{if(page!==item.id){e.currentTarget.style.background='rgba(255,255,255,0.05)';e.currentTarget.style.color='white';}}}
+            onMouseLeave={e=>{if(page!==item.id){e.currentTarget.style.background='transparent';e.currentTarget.style.color='rgba(255,255,255,0.5)';}}}
+            >
+              <span style={{fontSize:16}}>{item.emoji}</span>
+              {item.label}
+            </button>
+          ))}
+        </nav>
+
+        {/* Footer */}
+        <div style={{padding:16,borderTop:'1px solid rgba(255,255,255,0.05)'}}>
+          <div style={{padding:14,borderRadius:12,background:'linear-gradient(135deg,rgba(127,29,29,0.3),rgba(127,29,29,0.1))',border:'1px solid rgba(239,68,68,0.1)'}}>
+            <div style={{fontSize:11,fontWeight:700,color:'#f87171',marginBottom:4}}>✨ AI-Powered</div>
+            <div style={{fontSize:11,color:'rgba(255,255,255,0.3)',lineHeight:1.5}}>Powered by Claude AI for professional content generation</div>
+          </div>
+        </div>
+      </aside>
+
+      {/* Main */}
+      <div style={{flex:1,display:'flex',flexDirection:'column',minWidth:0}}>
+        {/* Topbar */}
+        <header style={{position:'sticky',top:0,zIndex:30,background:'rgba(10,10,11,0.85)',backdropFilter:'blur(20px)',borderBottom:'1px solid rgba(255,255,255,0.05)',padding:'14px 28px',display:'flex',alignItems:'center',gap:12}}>
+          <div style={{flex:1,fontWeight:700,fontSize:15}}>{nav.find(n=>n.id===page)?.label}</div>
+          <div style={{display:'flex',alignItems:'center',gap:6,fontSize:12,color:'rgba(255,255,255,0.4)'}}>
+            <div style={{width:7,height:7,borderRadius:'50%',background:'#10b981'}} />
+            AI Ready
+          </div>
+        </header>
+
+        {/* Content */}
+        <main style={{flex:1,overflowY:'auto',padding:'28px'}}>
+          <div style={{maxWidth:900,margin:'0 auto'}}>
+            <Page setPage={setPage} />
+          </div>
+        </main>
+      </div>
+    </div>
+  );
+}
+
+ReactDOM.createRoot(document.getElementById('root')).render(<App />);
+</script>
+</body>
+</html>
